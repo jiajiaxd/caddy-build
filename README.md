@@ -44,6 +44,16 @@ sudo install -m 755 caddy /usr/local/bin/caddy
 
 这些插件可用于 Caddy 的 DNS-01 ACME 验证，适合需要通过 Cloudflare 或腾讯云 DNS 自动申请证书的场景。
 
+## 阿里云按域名授权
+
+镜像对现有 `github.com/libdns/alidns v1.0.7` 应用 `patches/alidns-scoped-domain-info.patch`，将域名版本查询改为 `DescribeDomainInfo(DomainName)`，读取返回的 `DomainName` 和 `VersionCode`。不会调用列出账号所有域名的 `DescribeDomains`，也不在失败时退回该接口。免费版与企业版 TTL 判断保持不变。
+
+因此无需额外授予 `alidns:DescribeDomains` 的账号级列表权限；凭据仍需具备目标域名的信息查询、记录查询、新增和删除权限。凭据在运行时通过环境变量传入，不放入构建参数、源码或镜像。
+
+构建时从 Go module proxy 下载并校验固定版本源码，严格应用补丁，并执行不联网的 HTTP mock 回归测试：验证请求仅查询指定域名，正确识别免费/企业版本，并拒绝无权限、空响应或错误域名响应。补丁应用或测试失败会终止构建。其他上游测试会调用真实 DNS API，因此不在镜像构建中执行。
+
+Caddy 和三个插件仍按现有流程检查更新；底层 alidns 源码固定在上述补丁基线，升级该基线需同步审查补丁和回归测试。上游修复后可移除此补丁并恢复直接使用上游实现。
+
 ## 自动构建
 
 仓库使用 `.github/workflows/build-caddy.yml` 自动构建并推送镜像到 GitHub Container Registry。
@@ -64,7 +74,7 @@ sudo install -m 755 caddy /usr/local/bin/caddy
 - `main`：`main` 分支构建
 - `sha-*`：按提交 SHA 生成的镜像标签
 
-每次运行会先查询 Caddy 和插件的最新版本，并与 GHCR 上 `latest` 镜像中 Caddy 二进制的 Go module 信息比较；如果没有变化则跳过发布。有变化时会构建并推送镜像，再用 `scripts/package-release.sh` 从刚推送的镜像中取出各架构的二进制，打包后发布到 GitHub Release。
+每次运行会先查询 Caddy 和插件的最新版本，并与 GHCR 上 `latest` 镜像中 Caddy 二进制的 Go module 信息比较；同时检查 Dockerfile、补丁、构建脚本和 workflow 的内容指纹；只有模块版本和构建内容均未变化才跳过发布。有变化时会构建并推送镜像，再用 `scripts/package-release.sh` 从刚推送的镜像中取出各架构的二进制，打包后发布到 GitHub Release。
 
 ## 本地调试构建
 

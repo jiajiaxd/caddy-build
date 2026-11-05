@@ -31,11 +31,21 @@ jobs:
           IMAGE_NAME="${REGISTRY}/${GITHUB_REPOSITORY}"
           echo "name=${IMAGE_NAME,,}" >> "$GITHUB_OUTPUT"
 
+      - name: Hash build recipe
+        id: recipe
+        shell: bash
+        run: |
+          set -euo pipefail
+          recipe_hash=$(git ls-files -z Dockerfile patches scripts .github/workflows/build-caddy.yml | sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+          echo "hash=$recipe_hash" >> "$GITHUB_OUTPUT"
+
       - name: Docker metadata
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ steps.image.outputs.name }}
+          labels: |
+            io.github.jiajiaxd.caddy-build.recipe=${{ steps.recipe.outputs.hash }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch
@@ -95,6 +105,12 @@ jobs:
           cat "$CHECK_DIR/latest.txt"
 
           if docker pull "$IMAGE"; then
+            published_recipe=$(docker image inspect --format '{{ index .Config.Labels "io.github.jiajiaxd.caddy-build.recipe" }}' "$IMAGE")
+            if [[ "$published_recipe" != "${{ steps.recipe.outputs.hash }}" ]]; then
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+              echo "Build recipe or local provider patch changed; rebuild required."
+              exit 0
+            fi
             OLD_CONTAINER="$(docker create "$IMAGE")"
             docker cp "$OLD_CONTAINER:/usr/bin/caddy" "$CHECK_DIR/caddy-old"
             docker rm "$OLD_CONTAINER"

@@ -1,0 +1,93 @@
+--- a/client_actions.go
++++ b/client_actions.go
+@@ -13,18 +13,17 @@
+ 	}
+ 	c.Lock()
+ 	defer c.Unlock()
+-	c.SetAction("DescribeDomains")
+-	c.SetRequestBody("KeyWord", zone)
+-	c.SetRequestBody("SearchMode", "EXACT")
++	c.SetAction("DescribeDomainInfo")
++	c.SetRequestBody("DomainName", zone)
+ 	rs := aliDomainResult{}
+ 	err := c.doAPIRequest(ctx, &rs)
+ 	if err != nil {
+ 		return aliDomainInfo{}, err
+ 	}
+-	if len(rs.Domains.Domain) == 0 {
++	if rs.DomainName != zone {
+ 		return aliDomainInfo{}, errors.New("cannot found specified zone:" + zone)
+ 	}
+-	return rs.Domains.Domain[0], err
++	return aliDomainInfo{DomainName: rs.DomainName, VersionCode: rs.VersionCode}, nil
+ }
+ 
+ func (c *aliClient) addDomainRecord(ctx context.Context, rc aliDomainRecord) (recID string, err error) {
+--- a/models.go
++++ b/models.go
+@@ -107,14 +107,10 @@
+ 	VersionCode instanceEdition `json:"VersionCode,omitempty"`
+ }
+ 
+-type aliDomains struct {
+-	Domain []aliDomainInfo `json:"Domain,omitempty"`
+-}
+-
+ type aliDomainResult struct {
+ 	ReqID         string         `json:"RequestId,omitempty"`
+ 	DomainRecords aliDomaRecords `json:"DomainRecords,omitempty"`
+-	Domains       aliDomains     `json:"Domains,omitempty"`
++	VersionCode   instanceEdition `json:"VersionCode,omitempty"`
+ 	DomainLevel   int            `json:"DomainLevel,omitempty"`
+ 	DomainValue   string         `json:"Value,omitempty"`
+ 	DomainName    string         `json:"DomainName,omitempty"`
+--- /dev/null
++++ b/scoped_domain_test.go
+@@ -0,0 +1,47 @@
++package alidns
++
++import (
++    "context"
++    "io"
++    "net/http"
++    "strings"
++    "testing"
++)
++
++type scopedRoundTrip func(*http.Request) (*http.Response, error)
++func (f scopedRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
++
++func TestScopedDomainInfo(t *testing.T) {
++    for _, tc := range []struct {
++        name string
++        status int
++        body string
++        edition instanceEdition
++        wantError bool
++    }{
++        {"free", 200, `{"DomainName":"example.com","VersionCode":"mianfei"}`, EditionFree, false},
++        {"enterprise", 200, `{"DomainName":"example.com","VersionCode":"version_enterprise_basic"}`, EditionEnterpriseBasic, false},
++        {"missing", 200, `{}`, "", true},
++        {"wrong domain", 200, `{"DomainName":"other.example"}`, "", true},
++        {"denied", 403, `{"Code":"Forbidden.RAM","Message":"denied"}`, "", true},
++    } {
++        t.Run(tc.name, func(t *testing.T) {
++            old := http.DefaultClient
++            t.Cleanup(func() { http.DefaultClient = old })
++            calls := 0
++            http.DefaultClient = &http.Client{Transport: scopedRoundTrip(func(r *http.Request) (*http.Response, error) {
++                calls++
++                if got := r.Header.Get("x-acs-action"); got != "DescribeDomainInfo" { t.Fatalf("unexpected action: %s", got) }
++                if err := r.ParseForm(); err != nil { t.Fatal(err) }
++                if len(r.PostForm) != 1 || r.PostForm.Get("DomainName") != "example.com" { t.Fatalf("unexpected request: %v", r.PostForm) }
++                return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body)), Header: make(http.Header)}, nil
++            })}
++            client, err := getClient(&CredentialInfo{AccessKeyID: "test", AccessKeySecret: "test"})
++            if err != nil { t.Fatal(err) }
++            info, err := client.queryDomainInfo(context.Background(), "example.com")
++            if (err != nil) != tc.wantError { t.Fatalf("unexpected error: %v", err) }
++            if !tc.wantError && (info.DomainName != "example.com" || info.VersionCode != tc.edition) { t.Fatalf("unexpected info: %+v", info) }
++            if calls != 1 { t.Fatalf("expected exactly one request, got %d", calls) }
++        })
++    }
++}
