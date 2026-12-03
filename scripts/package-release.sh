@@ -71,7 +71,10 @@ echo "$TAG" > "$OUT_DIR/tag.txt"
   echo "## 模块版本"
   echo
   echo '```text'
-  awk '$1 == "dep" && ($2 == "github.com/caddyserver/caddy/v2" || $2 ~ /^github\.com\/caddy-dns\//) { print $2, $3 }' "$WORK_DIR/modules.txt"
+  awk '$1 == "dep" && ($2 == "github.com/caddyserver/caddy/v2" ||
+    $2 ~ /^github\.com\/caddy-dns\// || $2 == "github.com/ueffel/caddy-brotli") {
+    print $2, $3
+  }' "$WORK_DIR/modules.txt"
   echo '```'
   echo
   echo "## 校验和"

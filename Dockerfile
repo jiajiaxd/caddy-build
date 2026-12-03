@@ -8,7 +8,8 @@ RUN xcaddy build \
     --replace github.com/libdns/alidns=/opt/alidns \
     --with github.com/caddy-dns/alidns \
     --with github.com/caddy-dns/cloudflare \
-    --with github.com/caddy-dns/tencentcloud
+    --with github.com/caddy-dns/tencentcloud \
+    --with github.com/ueffel/caddy-brotli
 
 FROM caddy:latest
 

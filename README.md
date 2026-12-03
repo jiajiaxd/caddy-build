@@ -41,8 +41,9 @@ sudo install -m 755 caddy /usr/local/bin/caddy
 - `github.com/caddy-dns/alidns`
 - `github.com/caddy-dns/cloudflare`
 - `github.com/caddy-dns/tencentcloud`
+- `github.com/ueffel/caddy-brotli`
 
-这些插件可用于 Caddy 的 DNS-01 ACME 验证，适合需要通过 Cloudflare 或腾讯云 DNS 自动申请证书的场景。
+前三个插件为阿里云、Cloudflare 和腾讯云提供 DNS-01 ACME 验证。Brotli 插件为 HTTP 响应提供动态 `br` 压缩。
 
 ## 阿里云按域名授权
 
@@ -52,7 +53,7 @@ sudo install -m 755 caddy /usr/local/bin/caddy
 
 构建时从 Go module proxy 下载并校验固定版本源码，严格应用补丁，并执行不联网的 HTTP mock 回归测试：验证请求仅查询指定域名，正确识别免费/企业版本，并拒绝无权限、空响应或错误域名响应。补丁应用或测试失败会终止构建。其他上游测试会调用真实 DNS API，因此不在镜像构建中执行。
 
-Caddy 和三个插件仍按现有流程检查更新；底层 alidns 源码固定在上述补丁基线，升级该基线需同步审查补丁和回归测试。上游修复后可移除此补丁并恢复直接使用上游实现。
+Caddy 和各插件仍按现有流程检查更新；底层 alidns 源码固定在上述补丁基线，升级该基线需同步审查补丁和回归测试。上游修复后可移除此补丁并恢复直接使用上游实现。
 
 ## 自动构建
 
@@ -89,6 +90,7 @@ docker build -t caddy-custom:latest .
 ```bash
 docker run --rm ghcr.io/jiajiaxd/caddy-build:latest caddy version
 docker run --rm ghcr.io/jiajiaxd/caddy-build:latest caddy list-modules | grep dns.providers
+docker run --rm ghcr.io/jiajiaxd/caddy-build:latest caddy list-modules | grep -x http.encoders.br
 ```
 
 如果是在本地调试构建，把镜像名替换为 `caddy-custom:latest` 即可。
@@ -99,6 +101,7 @@ docker run --rm ghcr.io/jiajiaxd/caddy-build:latest caddy list-modules | grep dn
 dns.providers.cloudflare
 dns.providers.alidns
 dns.providers.tencentcloud
+http.encoders.br
 ```
 
 ## 运行示例
@@ -114,6 +117,15 @@ docker run -d \
   -v caddy_data:/data \
   -v caddy_config:/config \
   ghcr.io/jiajiaxd/caddy-build:latest
+```
+
+Brotli 压缩示例，在站点块中使用 `encode br zstd gzip` 启用 Brotli、Zstandard 和 gzip：
+
+```caddyfile
+example.com {
+	encode br zstd gzip
+	file_server
+}
 ```
 
 Cloudflare DNS-01 示例：
